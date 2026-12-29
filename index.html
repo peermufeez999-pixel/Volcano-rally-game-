@@ -1,0 +1,166 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Car model from github.com/aiuniqreate/volcano-rally
+MIT License
+
+Copyright (c) 2026 AIUNIQreate
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<title>Volcano Rally</title>
+<meta name="claude:search" content="A 3D driving game in a volcano landscape. Steer a rusty off-road car, drift, and drive through glowing rings. Works with keyboard or touch buttons.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#241a17;font:600 16px system-ui,sans-serif;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+#hud{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top,0px) + 12px) 16px 0;display:flex;justify-content:space-between;text-shadow:0 1px 4px #000}
+#pad{position:fixed;left:0;right:0;bottom:0;padding:0 12px calc(env(safe-area-inset-bottom,0px) + 14px);display:flex;justify-content:space-between}
+button{width:64px;height:64px;margin:3px;border-radius:50%;border:2px solid #fff8;background:#0006;color:#fff;font:700 15px system-ui}
+button{-webkit-touch-callout:none;touch-action:none}
+#pad{padding-left:calc(env(safe-area-inset-left,0px) + 12px);padding-right:calc(env(safe-area-inset-right,0px) + 12px)}
+#hud{padding-left:calc(env(safe-area-inset-left,0px) + 16px);padding-right:calc(env(safe-area-inset-right,0px) + 16px)}
+#keys{display:none;position:fixed;left:16px;bottom:14px;text-shadow:0 1px 4px #000}
+@media (max-height:500px){button{width:58px;height:58px}}
+@media (max-width:380px) and (orientation:portrait){button{width:52px;height:52px;font-size:13px}}
+@media (hover:hover) and (pointer:fine){#keys{display:block;bottom:auto;top:42px}}
+#pad{align-items:flex-end}
+#wheel{width:128px;height:128px;flex:none;box-sizing:border-box;border:13px solid #151515;border-radius:50%;box-shadow:0 0 0 2px #fff8,inset 0 0 0 2px #fff8;position:relative;background:#0004;touch-action:none;cursor:grab}
+#wheel i{position:absolute;left:0;right:0;top:43px;height:15px;background:#151515;border-bottom:2px solid #fff8}
+#wheel i:after{content:"";position:absolute;left:44px;top:0;width:14px;height:52px;background:#151515}
+#right{text-align:right}
+#gears button{width:46px;height:40px;border-radius:8px}
+#gears button.on{background:#ffc22e;color:#000}
+@media (max-height:500px){#wheel{width:118px;height:118px}#wheel i:after{left:39px;height:47px}}
+#cog,#menu button{width:auto;height:44px;border-radius:12px;padding:0 14px}
+#cog{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 66px)}
+#menu{position:fixed;inset:0;background:#000d;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;z-index:5}
+[hidden],#menu[hidden],#wheel[hidden]{display:none}
+#menu button.on{background:#ffc22e;color:#000}
+</style>
+<div id="hud"><span id="s">Drive through the glowing ring</span><span id="v">0 km/h</span></div>
+<div id="keys">Up to accelerate, Down to brake, Left and Right to steer, Space to drift. Gears: press F for Drive, N for Neutral, R for Reverse.</div>
+<div id="pad"><div id="wheel" aria-label="Steering wheel"><i></i></div><div id="arrows" hidden><button data-k="l" aria-label="Left">◀</button><button data-k="r" aria-label="Right">▶</button></div><div id="right"><div id="gears"><button data-g="-1">R</button><button data-g="0">N</button><button data-g="1" class="on">D</button></div><div><button data-k="d">Drift</button><button data-k="b">Brake</button><button data-k="g">Go</button></div></div></div>
+<button id="cog">Settings</button>
+<div id="menu" hidden><p>Steering <button data-st="wheel">Wheel</button><button data-st="arrows">Arrows</button></p><p><button id="full">Full screen</button><button id="blur">Motion blur: on</button></p><p id="note"></p><button id="close">Back to driving</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+const T=THREE,R=Math.random,V=(x,y,z)=>new T.Vector3(x,y,z);
+const ren=new T.WebGLRenderer();ren.setPixelRatio(Math.min(devicePixelRatio,1.5));ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;document.body.appendChild(ren.domElement);
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(60,1,.5,2000);
+scene.fog=new T.FogExp2(0x9a7565,.0022);
+/* noise */
+const h=(x,z)=>{const s=Math.sin(x*127.1+z*311.7)*43758.5453;return s-Math.floor(s)};
+function noise(x,z){const i=Math.floor(x),j=Math.floor(z);let u=x-i,w=z-j;u*=u*(3-2*u);w*=w*(3-2*w);return (h(i,j)*(1-u)+h(i+1,j)*u)*(1-w)+(h(i,j+1)*(1-u)+h(i+1,j+1)*u)*w}
+function tex(base,spots,n,rep){const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');g.fillStyle=base;g.fillRect(0,0,512,512);
+for(let i=0;i<n;i++){g.globalAlpha=.15+R()*.6;g.fillStyle=spots[i%spots.length];const r=R()**4*6+.7,x=R()*512,y=R()*512,q=r*(.4+R()*.7),an=R()*3;for(const dx of[-512,0,512])for(const dy of[-512,0,512]){g.beginPath();g.ellipse(x+dx,y+dy,r,q,an,0,7);g.fill()}}
+const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep,rep);t.encoding=T.sRGBEncoding;t.anisotropy=8;return t}
+function nm(src,k,rep){const n=512,d=src.getContext('2d').getImageData(0,0,n,n).data,c=document.createElement('canvas');c.width=c.height=n;const g=c.getContext('2d'),im=g.createImageData(n,n),H=(x,y)=>d[(((y+n)%n)*n+(x+n)%n)*4]/255;
+for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=(H(x-1,y)-H(x+1,y))*k,b=(H(x,y+1)-H(x,y-1))*k,l=Math.hypot(a,b,1),i=(y*n+x)*4;im.data.set([(a/l+1)*127.5,(b/l+1)*127.5,(1/l+1)*127.5,255],i)}
+g.putImageData(im,0,0);const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(...rep);t.anisotropy=8;return t}
+/* 4: sky lights everything */
+const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+fragmentShader:'varying vec3 p;void main(){vec3 d=normalize(p);vec3 c=mix(vec3(.55,.3,.18),vec3(.08,.16,.35),pow(max(d.y,0.),.45));float s=max(dot(d,normalize(vec3(.6,.35,.4))),0.);c+=vec3(1.,.6,.3)*(pow(s,600.)*8.+pow(s,8.)*.4);gl_FragColor=linearToOutputTexel(vec4(c,1.));}'});
+const sky=new T.Mesh(new T.SphereGeometry(900,32,16),skyMat);const es=new T.Scene();es.add(new T.Mesh(sky.geometry,skyMat));
+scene.environment=new T.PMREMGenerator(ren).fromScene(es,0,1,1000).texture;scene.add(sky);
+/* 5: shadows */
+const sun=new T.DirectionalLight(0xffc08a,2.2);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,far:200});sun.shadow.bias=-.0005;scene.add(sun,sun.target);
+const std=(o)=>new T.MeshStandardMaterial(o);
+function add(g,m,x=0,y=0,z=0,p=scene){const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;p.add(o);return o}
+/* 1: ground and rocks */
+const gt=tex('#5a4238',['#2b201c','#8a6a55','#3d2e28','#a58a70'],16000,110);
+add(new T.PlaneGeometry(1600,1600),std({map:gt,normalMap:nm(gt.image,3,[110,110]),roughness:1})).rotation.x=-Math.PI/2;
+const rt=tex('#4a3d38',['#1d1715','#7c6a60','#8b5a3c'],5000,2),rm=std({map:rt,normalMap:nm(rt.image,4,[2,2]),roughness:.95});
+const rocks=[];
+for(let i=0;i<170;i++){const g=new T.IcosahedronGeometry(1,3),p=g.attributes.position,s=i*3.7;
+for(let k=0;k<p.count;k++){const v=V().fromBufferAttribute(p,k),f=.65+noise(v.x*2+s,v.y*2+v.z*2)*.7;p.setXYZ(k,v.x*f,v.y*f,v.z*f)}g.computeVertexNormals();
+const a=R()*7,d=18+R()*230,r=.5+R()**3*5,o=add(g,rm,Math.cos(a)*d,r*.3,Math.sin(a)*d);o.scale.set(r,r*.75,r);rocks.push([o.position.x,o.position.z,r*.8])}
+/* 3: ridged noise volcano */
+{const g=new T.CylinderGeometry(35,300,200,200,60,true,Math.PI),p=g.attributes.position,col=[];
+for(let k=0;k<p.count;k++){let x=p.getX(k),y=p.getY(k),z=p.getZ(k);const a=Math.atan2(z,x),t=(y+100)/200;let r=0,f=1;for(let o=0;o<4;o++){r+=(1-Math.abs(noise(Math.cos(a)*7*f+9,Math.sin(a)*7*f+t*2*f)*2-1))**2/f;f*=2}
+const m=.72+r*.2-t*.04;p.setXYZ(k,x*m,y+noise(a*9,t*9)*8,z*m);const lava=t>.9||(t>.55&&r<.5&&noise(a*14,3)>.6);col.push(...(lava?[3,.6,.05]:[.09+r*.04,.06+r*.025,.055+r*.02]))}
+g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.computeVertexNormals();add(g,std({vertexColors:true,roughness:1,side:T.DoubleSide,fog:false,envMapIntensity:.5,normalMap:nm(rt.image,4,[24,6])}),0,95,-430).castShadow=false}
+/* 7: smoke */
+function puff(col){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');for(let i=0;i<40;i++){const x=34+R()*60,y=34+R()*60,q=g.createRadialGradient(x,y,0,x,y,32);q.addColorStop(0,'rgba('+col+',.22)');q.addColorStop(1,'rgba('+col+',0)');g.fillStyle=q;g.fillRect(0,0,128,128)}return new T.CanvasTexture(c)}
+const st=puff('90,75,70'),lt=puff('255,120,30'),smoke=[];
+for(let i=0;i<90;i++){const s=new T.Sprite(new T.SpriteMaterial({map:i<15?lt:st,transparent:true,depthWrite:false}));s.userData.t=i<15?i/15*.12:i/90;scene.add(s);smoke.push(s)}
+/* 2 and 6: detailed rally car model */
+const car=new T.Group();scene.add(car);const wheels=[];
+new T.GLTFLoader().load('rally.glb',g=>{car.add(g.scene);g.scene.traverse(n=>{if(n.isMesh){n.castShadow=n.receiveShadow=true;n.material.envMapIntensity=1.3}
+if(/^wheel_[fr][lr]$/.test(n.name)){n.rotation.order='YXZ';wheels.push(n)}})});
+/* 8: skid marks, 9: dirt */
+const inst=(g,m,n)=>{const o=new T.InstancedMesh(g,m,n);o.frustumCulled=false;const z=new T.Matrix4().makeScale(0,0,0);for(let i=0;i<n;i++)o.setMatrixAt(i,z);scene.add(o);return o};
+const sg=new T.PlaneGeometry(.38,.9);sg.rotateX(-Math.PI/2);
+const skid=inst(sg,new T.MeshBasicMaterial({color:0x0c0806,transparent:true,opacity:.6,depthWrite:false}),1600);
+const dirt=inst(new T.TetrahedronGeometry(.09),std({color:0x6b4a38}),300),bits=[],o=new T.Object3D();let si=0,di=0;
+const ring=add(new T.TorusGeometry(4,.3,10,40),new T.MeshBasicMaterial({color:0xffc22e}),0,3,-40);ring.castShadow=false;
+/* 10: blur the edges, keep the car sharp, grade */
+const rtg=ren.capabilities.isWebGL2?new T.WebGLMultisampleRenderTarget(4,4,{type:T.HalfFloatType}):new T.WebGLRenderTarget(4,4);
+const post=new T.ShaderMaterial({uniforms:{t:{value:rtg.texture},b:{value:0},c:{value:new T.Vector2(.5,.4)},a:{value:1}},vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
+fragmentShader:'uniform sampler2D t;uniform float b,a;uniform vec2 c;varying vec2 u;void main(){vec2 d=u-c;float m=smoothstep(.16,.55,length(d*vec2(a,1.)));vec3 s=vec3(0.);for(int i=0;i<10;i++)s+=texture2D(t,u-d*b*m*float(i)/10.).rgb;s/=10.;s=(s*(2.51*s+.03))/(s*(2.43*s+.59)+.14);s=pow(s,vec3(1./2.2));float l=dot(s,vec3(.3,.6,.1));s+=mix(vec3(-.02,.01,.04),vec3(.04,.01,-.03),l);s*=1.-.35*dot(u-.5,u-.5)*2.;gl_FragColor=vec4(s,1.);}'});
+const ps=new T.Scene(),pc=new T.OrthographicCamera(-1,1,1,-1,0,1);ps.add(new T.Mesh(new T.PlaneGeometry(2,2),post));
+function size(){ren.setSize(innerWidth,innerHeight);const v=ren.getDrawingBufferSize(new T.Vector2());rtg.setSize(v.x,v.y);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<1?75:60;cam.updateProjectionMatrix();post.uniforms.a.value=cam.aspect}
+addEventListener('resize',size);size();
+const K={},map={ArrowUp:'g',w:'g',ArrowDown:'b',s:'b',ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r',' ':'d'};
+for(const[e,v]of[['keydown',1],['keyup',0]])addEventListener(e,ev=>{const key=ev.key.length>1?ev.key:ev.key.toLowerCase(),k=map[key];if(v&&key in gk)shift(gk[key]);if(k){K[k]=v;ev.preventDefault()}});
+let gear=1,turn=0,grab=null;const gk={f:1,n:0,r:-1},gb=document.querySelectorAll('[data-g]'),wh=document.getElementById('wheel');
+function shift(n){gear=n;gb.forEach(b=>b.classList.toggle('on',+b.dataset.g===n))}
+gb.forEach(b=>b.onpointerdown=()=>shift(+b.dataset.g));
+const ang=e=>{const r=wh.getBoundingClientRect();return Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)};
+wh.onpointerdown=e=>{wh.setPointerCapture(e.pointerId);grab=ang(e)};
+wh.onpointermove=e=>{if(grab===null)return;const a=ang(e),d=Math.atan2(Math.sin(a-grab),Math.cos(a-grab));grab=a;turn=Math.max(-1,Math.min(1,turn-d/2.1))};
+wh.onpointerup=wh.onpointercancel=wh.onlostpointercapture=()=>{grab=null};
+let sv=0,blurOn=true;const $=id=>document.getElementById(id),each=(q,fn)=>document.querySelectorAll(q).forEach(fn);
+function mode(m){wh.hidden=m!=='wheel';$('arrows').hidden=m!=='arrows';turn=0;grab=null;each('[data-st]',b=>b.classList.toggle('on',b.dataset.st===m));try{localStorage.setItem('steer',m)}catch(e){}}
+let saved;try{saved=localStorage.getItem('steer')}catch(e){}mode(saved==='arrows'?'arrows':'wheel');each('[data-st]',b=>b.onclick=()=>mode(b.dataset.st));
+$('cog').onclick=()=>$('menu').hidden=false;$('close').onclick=()=>$('menu').hidden=true;
+$('blur').onclick=()=>{blurOn=!blurOn;$('blur').textContent='Motion blur: '+(blurOn?'on':'off')};
+$('full').onclick=async()=>{const d=document,e=d.documentElement,no=()=>$('note').textContent='Full screen is blocked on this device or in this viewer.';
+try{if(d.fullscreenElement)await d.exitFullscreen();else if(e.requestFullscreen)await e.requestFullscreen();else if(e.webkitRequestFullscreen)e.webkitRequestFullscreen();else no()}catch(x){no()}};
+document.querySelectorAll('[data-k]').forEach(b=>{const set=v=>K[b.dataset.k]=v;b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);set(1)};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>set(0)});
+let yaw=0,vel=V(0,0,0),score=0,last=performance.now(),time=0;cam.position.set(0,5,10);
+function frame(now){const dt=Math.min((now-last)/1000,.05);last=now;time+=dt;
+const f=V(-Math.sin(yaw),0,-Math.cos(yaw)),side=V(-f.z,0,f.x);let fs=vel.dot(f),ss=vel.dot(side);
+if(K.g)fs+=gear*(gear>0?22:12)*dt;if(K.b)fs-=Math.sign(fs)*Math.min(Math.abs(fs),30*dt);fs*=1-dt*.5;fs=Math.max(-10,Math.min(38,fs));ss*=Math.exp(-dt*(K.d?1.2:7));
+if(grab===null)turn*=Math.exp(-dt*7);
+const want=Math.max(-1,Math.min(1,turn+(K.l?1:0)-(K.r?1:0)));sv+=Math.max(-dt*3.5,Math.min(dt*3.5,want-sv));
+wh.style.transform='rotate('+-sv*120+'deg)';
+yaw+=fs/2.6*Math.tan(sv*.56/(1+Math.abs(fs)/14))*(K.d?1.5:1)*dt;
+vel.copy(f).multiplyScalar(fs).addScaledVector(side,ss);car.position.addScaledVector(vel,dt);const p=car.position;
+for(const[x,z,r]of rocks){const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz),m=r+1.2;if(d<m){p.x=x+dx/d*m;p.z=z+dz/d*m;vel.multiplyScalar(.5)}}
+const far=Math.hypot(p.x,p.z);if(far>240){p.x*=240/far;p.z*=240/far;vel.multiplyScalar(.7)}
+car.rotation.y=yaw;p.y=Math.abs(Math.sin(time*19))*Math.min(Math.abs(fs),20)*.002;
+for(const w of wheels){w.rotation.x-=fs*dt/.37;if(w.name[6]=='f')w.rotation.y=sv*.5}
+const slide=Math.abs(ss)>2.5||(K.d&&Math.abs(fs)>8)||(K.b&&fs>8);
+car.updateMatrixWorld();
+if(Math.abs(fs)>4)for(const x of[-.98,.98]){const w=car.localToWorld(V(x,0,1.35));
+if(slide){o.position.set(w.x,.03+si%20*.0005,w.z);o.rotation.set(0,Math.atan2(vel.x,vel.z),0);o.scale.set(1,1,1);o.updateMatrix();skid.setMatrixAt(si++%1600,o.matrix);skid.instanceMatrix.needsUpdate=true}
+if(R()<(slide?1:.4))bits[di++%300]={p:w.setY(.3),v:V((R()-.5)*5,2+R()*5,(R()-.5)*5).addScaledVector(vel,-.15),l:1}}
+bits.forEach((b,i)=>{b.l-=dt;b.v.y-=15*dt;b.p.addScaledVector(b.v,dt);o.position.copy(b.p);o.rotation.set(b.l*9,b.l*7,0);o.scale.setScalar(b.l>0&&b.p.y>0?1:0);o.updateMatrix();dirt.setMatrixAt(i,o.matrix)});dirt.instanceMatrix.needsUpdate=true;
+smoke.forEach((s,i)=>{const u=s.userData,lava=i<15,t=(u.t+=dt*.045)%(lava?.12:1);s.position.set(Math.sin(i*7)*30*(1+t)+t*t*220,195+t*(lava?350:300),-430+Math.cos(i*5)*30);s.scale.setScalar(50+t*230);s.material.opacity=Math.min(1,t*12)*(1-t/(lava?.12:1));s.material.rotation=i+t*2;s.material.fog=false});
+ring.rotation.y+=dt;if(Math.hypot(p.x-ring.position.x,p.z-ring.position.z)<4.5){score++;document.getElementById('s').textContent='Rings: '+score;const a=R()*7,d=30+R()*110;ring.position.set(Math.cos(a)*d,3,Math.sin(a)*d)}
+document.getElementById('v').textContent=Math.round(Math.abs(fs)*3.6)+' km/h';
+cam.position.lerp(V(p.x-f.x*7.5,3.2,p.z-f.z*7.5),1-Math.exp(-dt*5));cam.lookAt(p.x+f.x*5,1.8,p.z+f.z*5);sky.position.copy(cam.position);
+sun.position.set(p.x+36,30,p.z+24);sun.target.position.copy(p);
+ren.setRenderTarget(rtg);ren.render(scene,cam);
+const c=V(p.x,1.2,p.z).project(cam);post.uniforms.c.value.set(c.x/2+.5,c.y/2+.5);post.uniforms.b.value=Math.min(Math.abs(fs)/38,1)*(blurOn?.1:0);
+ren.setRenderTarget(null);ren.render(ps,pc);requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script>
+
